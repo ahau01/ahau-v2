@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/svelt
 import userEvent from '@testing-library/user-event'
 
 import { completeProfile, type NewProfile } from '../../profile/client.js'
+import { stubWhakapapaClient } from '../../test-support/whakapapa-client.js'
 import wahine from '../assets/wahine.svg'
 import Shell from './Shell.svelte'
 
@@ -17,11 +18,12 @@ const mere = completeProfile({ name: 'Mere', gender: 'female' })
 /** Lets the browser's `hashchange` from a link or a typed address fire. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
-async function showAt (hash: string, profile = mere) {
+async function showAt (hash: string, profile = mere, whakapapaClient = stubWhakapapaClient()) {
   location.hash = hash
   await settle()
   render(Shell, {
     profile,
+    whakapapaClient,
     onsave: async input => ({ status: 'updated', profile: completeProfile(input) }),
     onprofilesaved: () => {}
   })

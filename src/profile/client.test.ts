@@ -1,48 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AppWebsocket } from '@holochain/client'
 
 import { completeProfile, createProfileClient, PROFILE_FUNCTIONS } from './client.js'
+import type { AppConnection, ZomeCall } from '../holochain/app-connection.js'
 
-/**
- * Profile client behaviour that needs no conductor. TypeScript client
- * integration tests against a real conductor are deferred; Sweettest covers
- * the Rust zome guarantees separately.
- */
-
-const NOT_CONNECTED = 'Not connected to Holochain: call waitUntilReady first'
-
-test('promise: getMyProfile before waitUntilReady fails with a plain reason', async () => {
-  const client = createProfileClient()
-
-  await assert.rejects(client.getMyProfile(), { message: NOT_CONNECTED })
-})
-
-test('promise: createMyProfile before waitUntilReady reports failed, not a validation reason', async () => {
-  const client = createProfileClient()
-
-  assert.deepEqual(
-    await client.createMyProfile({ name: 'Mere' }),
-    { status: 'failed', reason: NOT_CONNECTED }
-  )
-})
-
-test('promise: updateMyProfile reports the updated result and saved profile', async t => {
+test('profile feature client calls only its zome and maps update results', async () => {
   const saved = completeProfile({ name: 'Mere Rangi' })
-  const connection = {
-    appInfo: async () => ({ status: { type: 'enabled' } }),
-    client: { close: async () => {} },
-    callZome: async () => saved
-  } as unknown as AppWebsocket
-  t.mock.method(AppWebsocket, 'connect', async () => connection)
-  const client = createProfileClient()
+  const calls: ZomeCall[] = []
+  const connection: AppConnection = {
+    waitUntilReady: async () => ({ status: 'ready' }),
+    async callZome<T> (call: ZomeCall) { calls.push(call); return saved as T },
+    close: async () => {}
+  }
+  const client = createProfileClient(connection)
 
   await client.waitUntilReady()
-
   assert.deepEqual(await client.updateMyProfile({ name: 'Mere Rangi' }), {
     status: 'updated',
     profile: saved
   })
+  assert.deepEqual(calls, [{
+    role_name: 'ahau', zome_name: 'profiles', fn_name: 'update_my_profile', payload: { name: 'Mere Rangi' }
+  }])
 })
 
 test('the dev signing grant lists exactly the profile functions the client calls', () => {

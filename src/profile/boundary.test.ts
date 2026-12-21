@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
 /**
- * Screens reach Holochain only through the profile client module, so the
+ * Screens reach Holochain only through feature client modules, so the
  * app shell never imports Holochain client code itself.
  */
 
@@ -26,7 +26,7 @@ test('boundary: every way of pulling in Holochain client code is caught', () => 
     "const m = await import('@holochain/client')",
     "import {\n  AppWebsocket\n} from\n  '@holochain/client'"
   ]) assert.ok(importsHolochain(source), source)
-  assert.equal(importsHolochain("import { createDevProfileClient } from '../profile/dev-connection.js'"), false)
+  assert.equal(importsHolochain("import { createDevAppConnection } from '../holochain/dev-connection.js'"), false)
 })
 
 test('boundary: no file in the app shell imports Holochain client code', async () => {

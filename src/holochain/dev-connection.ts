@@ -19,16 +19,9 @@ import {
   type CellId
 } from '@holochain/client'
 
-import {
-  APP_ID,
-  PROFILE_FUNCTIONS,
-  ROLE,
-  ZOME,
-  createProfileClient,
-  type ProfileClient,
-  type ProfileClientOptions
-} from './client.js'
+import { APP_ID, PROFILE_FUNCTIONS, ROLE, ZOME as PROFILE_ZOME } from '../profile/client.js'
 import { WHAKAPAPA_FUNCTIONS, ZOME as WHAKAPAPA_ZOME } from '../whakapapa/client.js'
+import { createAppConnection, type AppConnection, type AppConnectionOptions, type ZomeCall } from './app-connection.js'
 
 /** Must match `-f` in the `conductor` script in package.json. */
 export const DEV_ADMIN_PORT = 4444
@@ -42,6 +35,12 @@ export const DEV_CONNECTION_ROUTE = '/__ahau/dev-connection'
  * port should answer at once. Don't spend the launcher's 30s finding out it won't.
  */
 const DEV_READY_TIMEOUT_MS = 3_000
+
+/** Only feature-client functions are granted to the dev signing key. */
+export const DEV_ZOME_FUNCTIONS: [string, string][] = [
+  ...PROFILE_FUNCTIONS.map((fn): [string, string] => [PROFILE_ZOME, fn]),
+  ...WHAKAPAPA_FUNCTIONS.map((fn): [string, string] => [WHAKAPAPA_ZOME, fn])
+]
 
 /** What the dev server hands the page. Plain arrays so it survives JSON. */
 export interface DevConnection {
@@ -85,12 +84,7 @@ export async function issueDevConnection (options: IssueDevConnectionOptions): P
     const cellId = await profileCell(admin, appId)
     const { token } = await admin.issueAppAuthenticationToken({ installed_app_id: appId })
     const [keyPair, signingKey] = await generateSigningKeyPair()
-    // Only feature-client functions can be called with this key; the conductor enforces it.
-    const functions = [
-      ...PROFILE_FUNCTIONS.map((fn): [string, string] => [ZOME, fn]),
-      ...WHAKAPAPA_FUNCTIONS.map((fn): [string, string] => [WHAKAPAPA_ZOME, fn])
-    ]
-    const capSecret = await admin.grantSigningKey(cellId, { type: 'listed', value: functions }, signingKey)
+    const capSecret = await admin.grantSigningKey(cellId, { type: 'listed', value: DEV_ZOME_FUNCTIONS }, signingKey)
     return {
       appToken: [...token],
       cellId: [[...cellId[0]], [...cellId[1]]],
@@ -144,53 +138,53 @@ async function fetchFromDevServer (): Promise<DevConnection> {
   }
 }
 
-export interface DevProfileClientOptions extends Omit<ProfileClientOptions, 'appToken'> {
+export interface DevAppConnectionOptions extends Omit<AppConnectionOptions, 'appToken'> {
   /** Get connection details. Defaults to asking the dev server. Throws a reason fit to show. */
   fetchConnection?: () => Promise<DevConnection>
 }
 
-/** Page side: a profile client that gets its connection from the dev server. */
-export function createDevProfileClient (options: DevProfileClientOptions = {}): ProfileClient {
+/** Page side: the shared app connection using credentials from the dev server. */
+export function createDevAppConnection (options: DevAppConnectionOptions = {}): AppConnection {
   const {
     fetchConnection = fetchFromDevServer,
     url = new URL(`ws://localhost:${DEV_APP_PORT}`),
     timeoutMs = DEV_READY_TIMEOUT_MS,
     ...clientOptions
   } = options
-  let client: ProfileClient | undefined
-
-  function connected (): ProfileClient {
-    if (!client) throw new Error('Not connected to Holochain: call waitUntilReady first')
-    return client
-  }
+  let connection: AppConnection | undefined
 
   return {
     async waitUntilReady () {
-      if (!client) {
-        let connection: DevConnection
+      if (!connection) {
+        let credentials: DevConnection
         try {
-          connection = await fetchConnection()
+          credentials = await fetchConnection()
         } catch (err) {
           // Fail fast rather than spin: the person running the demo fixes it
           // and reloads. `client` stays unset, so a later call tries again.
           return { status: 'failed', reason: errorMessage(err) }
         }
-        const { signing } = connection
-        const cellId: CellId = [new Uint8Array(connection.cellId[0]), new Uint8Array(connection.cellId[1])]
+        const { signing } = credentials
+        const cellId: CellId = [new Uint8Array(credentials.cellId[0]), new Uint8Array(credentials.cellId[1])]
         setSigningCredentials(cellId, {
           capSecret: new Uint8Array(signing.capSecret),
           keyPair: { keyType: 'ed25519', privateKey: new Uint8Array(signing.privateKey), publicKey: new Uint8Array(signing.publicKey) },
           signingKey: new Uint8Array(signing.signingKey)
         })
-        client = createProfileClient({ ...clientOptions, url, timeoutMs, appToken: connection.appToken })
+        connection = createAppConnection({ ...clientOptions, url, timeoutMs, appToken: credentials.appToken })
       }
-      return await client.waitUntilReady()
+      return await connection.waitUntilReady()
     },
 
-    async getMyProfile () { return await connected().getMyProfile() },
-    async createMyProfile (profile) { return await connected().createMyProfile(profile) },
-    async updateMyProfile (profile) { return await connected().updateMyProfile(profile) },
-    async close () { await client?.close() }
+    async callZome<T> (call: ZomeCall) {
+      if (!connection) throw new Error('Not connected to Holochain: call waitUntilReady first')
+      return await connection.callZome<T>(call)
+    },
+
+    async close () {
+      await connection?.close()
+      connection = undefined
+    }
   }
 }
 

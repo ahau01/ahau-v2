@@ -9,21 +9,27 @@ import '@fontsource/roboto/700.css'
 import './tokens.css'
 import App from './App.svelte'
 import type { ProfileClient } from '../profile/client.js'
-import { createDevProfileClient } from '../profile/dev-connection.js'
+import { createAppConnection } from '../holochain/app-connection.js'
+import { createDevAppConnection } from '../holochain/dev-connection.js'
+import type { AppConnection } from '../holochain/app-connection.js'
+import { createProfileClient } from '../profile/client.js'
 import { createPretendProfileClient } from '../profile/pretend-client.js'
+import { createWhakapapaClient } from '../whakapapa/client.js'
 
 const target = document.getElementById('app')
 if (!target) throw new Error('#app not found')
 
-const client = profileClient()
-const app = mount(App, { target, props: { client } })
+const connection = appConnection()
+const client = profileClient(connection)
+const whakapapaClient = createWhakapapaClient(connection)
+const app = mount(App, { target, props: { client, whakapapaClient } })
 
 // main.ts made the client, so main.ts closes it. Not the component: Svelte HMR
 // can swap App without rerunning this file, which would hand the new
 // component a closed client.
 import.meta.hot?.dispose(() => {
   void unmount(app)
-  void client.close()
+  void connection.close()
 })
 
 /**
@@ -32,7 +38,12 @@ import.meta.hot?.dispose(() => {
  * or `?pretend=fail-save` demos the failure screens. Dev builds only: a
  * production build leaves the pretend client out entirely.
  */
-function profileClient (): ProfileClient {
+function appConnection (): AppConnection {
+  if (!import.meta.env.DEV) return createAppConnection()
+  return createDevAppConnection()
+}
+
+function profileClient (connection: AppConnection): ProfileClient {
   const pretend = new URLSearchParams(location.search).get('pretend')
   if (import.meta.env.DEV && pretend !== null) {
     return createPretendProfileClient({
@@ -42,7 +53,7 @@ function profileClient (): ProfileClient {
       ...(pretend === 'fail-save' && { fail: 'save' as const })
     })
   }
-  return createDevProfileClient()
+  return createProfileClient(connection)
 }
 
 export default app

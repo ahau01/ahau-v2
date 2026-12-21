@@ -7,7 +7,6 @@ export function stubProfileClient (overrides: Partial<ProfileClient> = {}): Prof
     getMyProfile: async () => null,
     createMyProfile: async profile => ({ status: 'created', profile: completeProfile(profile) }),
     updateMyProfile: async profile => ({ status: 'updated', profile: completeProfile(profile) }),
-    close: async () => {},
     ...overrides
   }
 }

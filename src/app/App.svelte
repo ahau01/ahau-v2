@@ -9,6 +9,7 @@
   } from '../first-launch/first-launch.js'
   import { LANDING } from '../navigation/routes.js'
   import type { NewProfile, Profile, ProfileClient, UpdateProfileResult } from '../profile/client.js'
+  import type { WhakapapaClient } from '../whakapapa/client.js'
   import niho from './assets/niho.svg'
   import CreateProfile from './first-launch/CreateProfile.svelte'
   import LaunchScreen from './first-launch/LaunchScreen.svelte'
@@ -17,7 +18,7 @@
 
   // App owns the profile value and client calls. Shell screens receive the
   // value and callbacks, so saving can update every avatar without a reload.
-  let { client }: { client: ProfileClient } = $props()
+  let { client, whakapapaClient }: { client: ProfileClient, whakapapaClient: WhakapapaClient } = $props()
 
   // One client for the app's life; a new one means a new app, not a re-render.
   const firstLaunch = createFirstLaunch(untrack(() => client))
@@ -47,7 +48,7 @@
 </script>
 
 {#if current.kind === 'ready' && profile}
-  <Shell {profile} onsave={updateProfile} onprofilesaved={applySavedProfile} />
+  <Shell {profile} {whakapapaClient} onsave={updateProfile} onprofilesaved={applySavedProfile} />
 {:else}
   <main class="launch" style:--niho={`url(${niho})`}>
     {#if isLaunchState(current)}
