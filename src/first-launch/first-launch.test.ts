@@ -442,8 +442,7 @@ test('first launch: going in is not a login; it calls nothing', async () => {
     waitUntilReady: async () => { guard('waitUntilReady'); return { status: 'ready' } },
     getMyProfile: async () => { guard('getMyProfile'); return completeProfile({ name: 'Mere' }) },
     createMyProfile: async () => { guard('createMyProfile'); throw new Error('unreachable') },
-    updateMyProfile: async () => { guard('updateMyProfile'); throw new Error('unreachable') },
-    close: async () => { guard('close') }
+    updateMyProfile: async () => { guard('updateMyProfile'); throw new Error('unreachable') }
   })
   await firstLaunch.start()
   launched = true

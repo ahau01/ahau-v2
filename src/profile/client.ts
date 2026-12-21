@@ -8,18 +8,7 @@
  * not a person's credential and not a session.
  */
 
-import { AppWebsocket, type AppAuthenticationToken } from '@holochain/client'
-
-export interface ProfileClientOptions {
-  /** App interface URL. Omit inside a launcher, which provides it. */
-  url?: URL
-  /** Issued by the conductor for this app. Omit inside a launcher. */
-  appToken?: AppAuthenticationToken
-  /** Origin header to send; needed outside a browser. */
-  origin?: string
-  /** How long to keep trying before reporting failure. */
-  timeoutMs?: number
-}
+import type { AppConnection } from '../holochain/app-connection.js'
 
 /**
  * A person's own account of themselves, as they see it. Not the canonical
@@ -142,8 +131,6 @@ export interface ProfileClient {
   createMyProfile (profile: NewProfile): Promise<CreateProfileResult>
   /** Add a version of this agent's existing profile. */
   updateMyProfile (profile: NewProfile): Promise<UpdateProfileResult>
-  /** Release the connection to Holochain. */
-  close (): Promise<void>
 }
 
 /** The installed hApp, and the role and zome within it that hold profiles. */
@@ -154,66 +141,17 @@ export const ZOME = 'profiles'
 export const PROFILE_FUNCTIONS = ['get_my_profile', 'create_my_profile', 'update_my_profile'] as const
 type ProfileFunction = typeof PROFILE_FUNCTIONS[number]
 
-/**
- * For a launcher, which may still be starting the conductor. Dev overrides
- * it with a much shorter wait (dev-connection.ts), as its conductor is
- * already up by the time the page connects.
- */
-const DEFAULT_TIMEOUT_MS = 30_000
-const RETRY_MS = 250
-
-export function createProfileClient (options: ProfileClientOptions = {}): ProfileClient {
-  // Kept once connected: the app token is single-use, so later calls reuse it.
-  let connection: AppWebsocket | undefined
-
+export function createProfileClient (connection: AppConnection): ProfileClient {
   async function callProfiles<T> (fnName: ProfileFunction, payload: unknown): Promise<T> {
-    if (!connection) throw new Error('Not connected to Holochain: call waitUntilReady first')
-    return await connection.callZome({ role_name: ROLE, zome_name: ZOME, fn_name: fnName, payload })
+    return await connection.callZome<T>({ role_name: ROLE, zome_name: ZOME, fn_name: fnName, payload })
   }
 
   return {
-    async waitUntilReady () {
-      if (connection) return { status: 'ready' }
-      // The conductor may still be starting, so keep trying until the deadline.
-      const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-      while (true) {
-        try {
-          const attempt = AppWebsocket.connect({
-            ...(options.url && { url: options.url }),
-            ...(options.appToken && { token: options.appToken }),
-            ...(options.origin && { wsClientOptions: { origin: options.origin } })
-          })
-          // An attempt can hang (something on the port that never answers), so it gets only the time left.
-          const result = await beforeDeadline(attempt, deadline)
-          if (result === TIMED_OUT) {
-            attempt.then(late => late.client.close(), () => {})
-            return { status: 'failed', reason: 'Holochain did not answer before the timeout' }
-          }
-          // The conductor answers app_info for an installed app even when zome calls would fail.
-          const app = await result.appInfo()
-          if (app?.status.type !== 'enabled') {
-            await result.client.close()
-            return { status: 'failed', reason: `The app is installed but ${app?.status.type ?? 'missing'}` }
-          }
-          connection = result
-          return { status: 'ready' }
-        } catch (err) {
-          // A rejected token won't be accepted on a retry; only an unreachable conductor might start.
-          if (isInvalidToken(err)) {
-            return { status: 'failed', reason: `Holochain rejected the app authentication token: ${errorMessage(err)}` }
-          }
-          if (Date.now() >= deadline) {
-            return { status: 'failed', reason: `Holochain did not start: ${errorMessage(err)}` }
-          }
-        }
-        await new Promise(resolve => setTimeout(resolve, RETRY_MS))
-      }
-    },
+    async waitUntilReady () { return await connection.waitUntilReady() },
 
     async getMyProfile () {
       return await callProfiles<Profile | null>('get_my_profile', null)
     },
-
     async createMyProfile (profile) {
       try {
         const saved = await callProfiles<Profile>('create_my_profile', profile)
@@ -222,7 +160,6 @@ export function createProfileClient (options: ProfileClientOptions = {}): Profil
         return { status: 'failed', reason: plainReason(err) }
       }
     },
-
     async updateMyProfile (profile) {
       try {
         const saved = await callProfiles<Profile>('update_my_profile', profile)
@@ -232,29 +169,7 @@ export function createProfileClient (options: ProfileClientOptions = {}): Profil
       }
     },
 
-    async close () {
-      await connection?.client.close()
-      connection = undefined
-    }
   }
-}
-
-const TIMED_OUT = Symbol('timed out')
-
-async function beforeDeadline<T> (promise: Promise<T>, deadline: number): Promise<T | typeof TIMED_OUT> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<typeof TIMED_OUT>(resolve => {
-    timer = setTimeout(() => resolve(TIMED_OUT), Math.max(0, deadline - Date.now()))
-  })
-  try {
-    return await Promise.race([promise, timeout])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-function isInvalidToken (err: unknown): boolean {
-  return err instanceof Error && err.name === 'InvalidTokenError'
 }
 
 /** A validation rejection's own message, without Holochain's wrapping. */

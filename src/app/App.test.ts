@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 
 import { completeProfile, type Profile, type ProfileClient } from '../profile/client.js'
 import { stubProfileClient } from '../test-support/profile-client.js'
+import { stubWhakapapaClient } from '../test-support/whakapapa-client.js'
 import wahine from './assets/wahine.svg'
 import App from './App.svelte'
 
@@ -13,6 +14,8 @@ import App from './App.svelte'
  */
 
 const mere = completeProfile({ name: 'Mere', gender: 'female' })
+const renderApp = (client: ProfileClient, whakapapaClient = stubWhakapapaClient()) =>
+  render(App, { client, whakapapaClient })
 
 /**
  * A profile client that answers launch, then refuses, and records, every
@@ -43,7 +46,6 @@ function launchOnlyClient (profile: Profile | null) {
       guard('updateMyProfile')
       return { status: 'updated', profile: completeProfile(updated) }
     },
-    close: async () => { guard('close') }
   })
   return { client, callsAfterLaunch }
 }
@@ -55,7 +57,7 @@ afterEach(() => { cleanup() })
 
 describe('app: the avatar step', () => {
   test('a returning person sees their avatar and name, and no part of the shell', async () => {
-    render(App, { client: launchOnlyClient(mere).client })
+    renderApp(launchOnlyClient(mere).client)
 
     await screen.findByRole('button', { name: 'Mere' })
     expect(screen.queryByRole('navigation')).toBeNull()
@@ -66,7 +68,7 @@ describe('app: the avatar step', () => {
     location.hash = '#/me/whakapapa'
     await settle()
     const user = userEvent.setup()
-    render(App, { client: launchOnlyClient(mere).client })
+    renderApp(launchOnlyClient(mere).client)
 
     await user.click(await screen.findByRole('button', { name: 'Mere' }))
 
@@ -77,7 +79,7 @@ describe('app: the avatar step', () => {
 
   test('going in by keyboard lands on your profile, with focus on its heading', async () => {
     const user = userEvent.setup()
-    render(App, { client: launchOnlyClient(mere).client })
+    renderApp(launchOnlyClient(mere).client)
     await screen.findByRole('button', { name: 'Mere' })
 
     await user.keyboard('{Enter}')
@@ -88,7 +90,7 @@ describe('app: the avatar step', () => {
 
   test('after creating a profile, the person sees the avatar step, then goes in', async () => {
     const user = userEvent.setup()
-    render(App, { client: launchOnlyClient(null).client })
+    renderApp(launchOnlyClient(null).client)
 
     await user.click(await screen.findByRole('button', { name: /who are you/i }))
     await user.type(screen.getByRole('textbox', { name: 'First name / known as' }), 'Mere')
@@ -110,8 +112,14 @@ describe('app: the avatar step', () => {
 describe('app: sections still to come make no Holochain calls', () => {
   test('opening Archive, Whakapapa and the tribe list calls nothing, and nothing throws', async () => {
     const { client, callsAfterLaunch } = launchOnlyClient(mere)
+    const whakapapaCalls: string[] = []
+    const whakapapaClient = stubWhakapapaClient({
+      waitUntilReady: async () => { whakapapaCalls.push('waitUntilReady'); return { status: 'ready' } },
+      getWhakapapa: async () => { whakapapaCalls.push('getWhakapapa'); return { relatives: [], relationships: [] } },
+      addRelative: async () => { whakapapaCalls.push('addRelative'); return { status: 'failed', reason: 'unreachable' } }
+    })
     const user = userEvent.setup()
-    render(App, { client })
+    renderApp(client, whakapapaClient)
     await user.click(await screen.findByRole('button', { name: 'Mere' }))
 
     for (const [name, nav] of [['Archive', 'Your space'], ['Whakapapa', 'Your space'], ['Add tribes', 'Spaces']] as const) {
@@ -121,6 +129,7 @@ describe('app: sections still to come make no Holochain calls', () => {
     await waitFor(() => { expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Tribes') })
 
     expect(callsAfterLaunch).toEqual([])
+    expect(whakapapaCalls).toEqual([])
   })
 })
 
@@ -132,9 +141,8 @@ describe('app: editing your profile updates the shell', () => {
       getMyProfile: async () => completeProfile({ name: 'Mere', gender: 'male' }),
       createMyProfile: async input => ({ status: 'created', profile: completeProfile(input) }),
       updateMyProfile: async input => ({ status: 'updated', profile: completeProfile(input) }),
-      close: async () => {}
     })
-    render(App, { client })
+    renderApp(client)
 
     await user.click(await screen.findByRole('button', { name: 'Mere' }))
     await user.click(screen.getByRole('button', { name: 'Edit profile' }))

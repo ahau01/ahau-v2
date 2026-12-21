@@ -61,8 +61,6 @@ export function createPretendProfileClient (options: PretendProfileClientOptions
       storage.setItem(KEY, JSON.stringify(saved))
       return { status: 'updated', profile: saved }
     },
-
-    async close () {}
   }
 }
 

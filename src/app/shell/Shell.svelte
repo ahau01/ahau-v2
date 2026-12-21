@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { NewProfile, Profile, UpdateProfileResult } from '../../profile/client.js'
+  import type { WhakapapaClient } from '../../whakapapa/client.js'
   import niho from '../assets/niho.svg'
   import ArchivePage from './ArchivePage.svelte'
   import ProfilePage from './ProfilePage.svelte'
@@ -11,8 +12,9 @@
 
   // App owns the profile and calls the client. This shell passes save/result
   // callbacks; no shell component imports its runtime API (design D6).
-  let { profile, onsave, onprofilesaved }: {
+  let { profile, whakapapaClient, onsave, onprofilesaved }: {
     profile: Profile
+    whakapapaClient: WhakapapaClient
     onsave: (profile: NewProfile) => Promise<UpdateProfileResult>
     onprofilesaved: (profile: Profile) => void
   } = $props()
